@@ -1,14 +1,14 @@
-import './App.css'
+import { BrowserRouter } from "react-router-dom";
+import { AuthProvider } from "./shared/stores/authStore";
+import { AppRouter } from "./app/router";
+import "./App.css";
 
-function App() {
-
+export default function App() {
   return (
-    <>
-      <div className="">
-        <h1 className='text-red-500'>DevMatch</h1>
-      </div>
-    </>
-  )
+    <BrowserRouter>
+      <AuthProvider>
+        <AppRouter />
+      </AuthProvider>
+    </BrowserRouter>
+  );
 }
-
-export default App

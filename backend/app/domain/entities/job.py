@@ -3,7 +3,7 @@ from pydantic import BaseModel, HttpUrl
 
 
 class Job(BaseModel):
-    """Oferta de trabajo extraída de JSearch."""
+    """Oferta de trabajo unificada de múltiples fuentes."""
 
     id: str
     title: str
@@ -19,3 +19,14 @@ class Job(BaseModel):
     salary_currency: str | None = None
     required_skills: list[str] = []
     match_score: float | None = None
+    source: str | None = None
+
+
+class PaginatedJobs(BaseModel):
+    """Respuesta paginada para listas de ofertas de trabajo."""
+    items: list[Job]
+    total: int
+    page: int
+    page_size: int
+    total_pages: int
+

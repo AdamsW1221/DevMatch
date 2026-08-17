@@ -12,7 +12,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.core.exceptions import UnauthorizedException
 from app.core.security import decode_token
 from app.infrastructure.github.github_client import GithubClient
-from app.infrastructure.jobs.jsearch_client import JSearchClient
+from app.infrastructure.jobs.aggregated_jobs_client import AggregatedJobsClient
 from app.services.auth_service import AuthService
 from app.services.evaluator import Evaluator
 from app.services.github_analyzer import GithubAnalyzer
@@ -33,8 +33,8 @@ def get_github_client() -> GithubClient:
     return GithubClient(client=get_http_client())
 
 
-def get_jobs_client() -> JSearchClient:
-    return JSearchClient(client=get_http_client())
+def get_jobs_client() -> AggregatedJobsClient:
+    return AggregatedJobsClient(client=get_http_client())
 
 
 # ── Servicios ────────────────────────────────────────────────────────────────
@@ -56,7 +56,7 @@ def get_evaluator() -> Evaluator:
 
 
 def get_job_matcher(
-    jobs: Annotated[JSearchClient, Depends(get_jobs_client)],
+    jobs: Annotated[AggregatedJobsClient, Depends(get_jobs_client)],
 ) -> JobMatcher:
     return JobMatcher(jobs_client=jobs)
 

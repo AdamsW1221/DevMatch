@@ -32,9 +32,9 @@ limiter = Limiter(
 # ── Lifespan (startup / shutdown) ─────────────────────────────────────────────
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("🚀 DevMatch API starting up — env: %s", settings.app_env)
+    logger.info("DevMatch API starting up — env: %s", settings.app_env)
     yield
-    logger.info("👋 DevMatch API shutting down.")
+    logger.info("DevMatch API shutting down.")
 
 
 # ── FastAPI App ───────────────────────────────────────────────────────────────

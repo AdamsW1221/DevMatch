@@ -1,14 +1,15 @@
 """
 DevMatch — Jobs Router
 Endpoints de búsqueda y matching de empleos basado en el perfil del usuario.
+Soporta agregación multi-fuente y paginación para alto volumen de ofertas.
 """
+import math
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
 
 from app.api.deps import get_analyzer, get_evaluator, get_job_matcher, require_github_token
-from app.domain.entities.job import Job
-from app.domain.entities.profile_analysis import ProfileScore
+from app.domain.entities.job import PaginatedJobs
 from app.services.evaluator import Evaluator
 from app.services.github_analyzer import GithubAnalyzer
 from app.services.job_matcher import JobMatcher
@@ -18,9 +19,9 @@ router = APIRouter(prefix="/jobs", tags=["Jobs"])
 
 @router.get(
     "/matches",
-    summary="Empleos que encajan con tu perfil",
-    response_model=list[Job],
-    response_description="Lista de empleos ordenados por relevancia al perfil del usuario",
+    summary="Empleos que encajan con tu perfil (IA Matching)",
+    response_model=PaginatedJobs,
+    response_description="Lista paginada de empleos ordenados por relevancia al perfil del usuario",
 )
 async def get_job_matches(
     current_user: Annotated[dict, Depends(require_github_token)],
@@ -28,46 +29,72 @@ async def get_job_matches(
     evaluator: Annotated[Evaluator, Depends(get_evaluator)],
     matcher: Annotated[JobMatcher, Depends(get_job_matcher)],
     location: str = Query(default="remote", description="Ubicación ('remote' o ciudad)"),
-    max_results: int = Query(default=20, ge=1, le=50, description="Número máximo de resultados"),
-) -> list[Job]:
+    page: int = Query(default=1, ge=1, description="Número de página"),
+    page_size: int = Query(default=12, ge=1, le=50, description="Cantidad de ofertas por página"),
+) -> PaginatedJobs:
     """
     Flujo completo de matching:
     1. Analiza el perfil de GitHub del usuario autenticado.
-    2. Genera el score técnico.
-    3. Busca empleos que encajen con las tecnologías y roles detectados.
-    4. Rankea los resultados por relevancia.
-    
-    **Puede tardar 15-30 segundos** (incluye análisis + búsqueda).
+    2. Genera el score técnico y extrae lenguajes, frameworks y seniority.
+    3. Busca en múltiples proveedores (RemoteOK, Remotive, Arbeitnow, Jobicy, Himalayas, Hacker News, JobSpy, JSearch).
+    4. Aplica filtro estricto de seniority y tecnologías.
+    5. Rankea por match_score y entrega resultados paginados.
     """
     analysis = await analyzer.analyze(
         github_token=current_user["github_token"],
         username=current_user["login"],
     )
     score = evaluator.evaluate(analysis)
-    return await matcher.find_matches(
+    items, total = await matcher.find_matches(
         score=score,
         location=location,
-        max_results=max_results,
+        page=page,
+        page_size=page_size,
+    )
+    total_pages = math.ceil(total / page_size) if total > 0 else 1
+
+    return PaginatedJobs(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
     )
 
 
 @router.get(
     "/search",
-    summary="Búsqueda manual de empleos",
-    response_model=list[Job],
-    response_description="Resultados de búsqueda de empleos",
+    summary="Búsqueda manual de empleos (Todas las fuentes)",
+    response_model=PaginatedJobs,
+    response_description="Resultados de búsqueda de empleos paginados",
 )
 async def search_jobs(
     current_user: Annotated[dict, Depends(require_github_token)],
     matcher: Annotated[JobMatcher, Depends(get_job_matcher)],
     q: str = Query(..., description="Términos de búsqueda (ej: 'Python FastAPI remote')"),
     location: str = Query(default="remote", description="Ubicación ('remote' o ciudad)"),
-) -> list[Job]:
+    page: int = Query(default=1, ge=1, description="Número de página"),
+    page_size: int = Query(default=12, ge=1, le=50, description="Cantidad de ofertas por página"),
+) -> PaginatedJobs:
     """
     Búsqueda manual de empleos sin usar el perfil del usuario.
-    Útil para explorar oportunidades con keywords personalizadas.
+    Consulta todas las bolsas de trabajo integradas y entrega resultados paginados.
     """
-    return await matcher.search_manual(query=q, location=location)
+    items, total = await matcher.search_manual(
+        query=q,
+        location=location,
+        page=page,
+        page_size=page_size,
+    )
+    total_pages = math.ceil(total / page_size) if total > 0 else 1
+
+    return PaginatedJobs(
+        items=items,
+        total=total,
+        page=page,
+        page_size=page_size,
+        total_pages=total_pages,
+    )
 
 
 @router.get(
@@ -94,5 +121,5 @@ async def preview_queries(
         "search_keywords": score.search_keywords,
         "recommended_roles": score.recommended_roles,
         "seniority": score.seniority_label,
-        "generated_queries": JM._build_queries(score),
+        "generated_queries": JM._build_targeted_queries(score),
     }

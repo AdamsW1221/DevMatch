@@ -203,11 +203,11 @@ class GithubAnalyzer:
     async def _detect_technologies(
         self, token: str, username: str, repos: list[dict]
     ) -> TechnologyStack:
-        dep_files = [
+        dep_files = {
             "package.json", "requirements.txt", "Pipfile", "pyproject.toml",
             "go.mod", "pom.xml", "build.gradle", "Cargo.toml", "composer.json",
             "Gemfile", "docker-compose.yml", "docker-compose.yaml",
-        ]
+        }
         frameworks: set[str] = set()
         libraries: set[str] = set()
         databases: set[str] = set()
@@ -215,18 +215,37 @@ class GithubAnalyzer:
         testing_tools: set[str] = set()
         devops_tools: set[str] = set()
 
-        for repo in repos:
-            for dep_file in dep_files:
-                content = await self._gh.get_file_content(
-                    token, username, repo["name"], dep_file
-                )
-                if not content:
-                    continue
-                self._parse_dependencies(
-                    content, dep_file,
-                    frameworks, libraries, databases,
-                    cloud_tools, testing_tools, devops_tools,
-                )
+        # Primero obtenemos los árboles de cada repo en paralelo
+        branch_tasks = [
+            self._gh.get_repo_tree(token, username, r["name"], r.get("default_branch", "main"))
+            for r in repos
+        ]
+        trees = await asyncio.gather(*branch_tasks, return_exceptions=True)
+
+        # Solo pedimos los archivos que realmente existen en el árbol
+        fetch_tasks: list[tuple[str, asyncio.coroutines]] = []
+        for repo, tree in zip(repos, trees):
+            if isinstance(tree, Exception):
+                continue
+            # Archivos en raíz y un nivel de profundidad
+            existing = {p.split("/")[-1] for p in tree}
+            files_to_fetch = dep_files & existing
+            for dep_file in files_to_fetch:
+                # Buscar la ruta exacta en el árbol
+                paths = [p for p in tree if p.endswith(dep_file)]
+                path = paths[0] if paths else dep_file
+                fetch_tasks.append((dep_file, self._gh.get_file_content(token, username, repo["name"], path)))
+
+        if fetch_tasks:
+            file_names, coros = zip(*fetch_tasks)
+            contents = await asyncio.gather(*coros, return_exceptions=True)
+            for fname, content in zip(file_names, contents):
+                if isinstance(content, str) and content:
+                    self._parse_dependencies(
+                        content, fname,
+                        frameworks, libraries, databases,
+                        cloud_tools, testing_tools, devops_tools,
+                    )
 
         return TechnologyStack(
             frameworks=sorted(frameworks),
